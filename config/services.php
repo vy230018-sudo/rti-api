@@ -50,9 +50,6 @@ return [
         'credentials' => env('FIREBASE_CREDENTIALS', storage_path('app/rti-news-653de-firebase-adminsdk-fbsvc-a5d7e68e03.json')),
     ],
 
-    // Registration OTP: fixed OTP jab tak SMTP kaam nahi karta. Khali chhodo to real email OTP chalega.
-    'registration_static_otp' => env('REGISTRATION_STATIC_OTP', '183232'),
-
     'razorpay' => [
         'key' => env('RAZORPAY_KEY'),
         'secret' => env('RAZORPAY_SECRET'),

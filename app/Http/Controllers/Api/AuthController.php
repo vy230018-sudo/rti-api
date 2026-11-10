@@ -408,20 +408,14 @@ class AuthController extends Controller
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
         ]);
 
-        // SMTP abhi server pe kaam nahi kar raha, isliye registration ke liye
-        // fixed OTP use hota hai (default 183232) aur email nahi bheja jata.
-        // Real email OTP wapas chalu karne ke liye .env me REGISTRATION_STATIC_OTP= (khali) kar do.
-        $staticOtp = config('services.registration_static_otp');
-        $otp = $staticOtp ? (string) $staticOtp : (string) random_int(100000, 999999);
+        $otp = (string) random_int(100000, 999999);
 
         \DB::table('email_otp_codes')->updateOrInsert(
             ['email' => $validated['email'], 'purpose' => 'registration'],
             ['token' => Hash::make($otp), 'verified_at' => null, 'created_at' => now()]
         );
 
-        if (! $staticOtp) {
-            $this->sendOtpEmail($validated['email'], $otp, 'Email verification');
-        }
+        $this->sendOtpEmail($validated['email'], $otp, 'Email verification');
 
         return response()->json([
             'message' => 'Registration OTP sent successfully.',
