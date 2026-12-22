@@ -91,11 +91,6 @@ class AuthController extends Controller
             }
         }
 
-        if ($referrer && ! $this->referralCommissionService->isEligible($referrer)) {
-            throw ValidationException::withMessages([
-                'referral_code' => ['This referral code requires an active Premium/Blue Tick role subscription.'],
-            ]);
-        }
         $ref_code = 'RTI' . mt_rand(100000, 999999);
         $user = User::query()->create([
             'firstname' => $firstname,
@@ -511,7 +506,7 @@ class AuthController extends Controller
             'profile_image' => $user->profile_image,
             'referral_code' => $user->referralCode(),
             'has_blue_tick' => $this->referralCommissionService->isEligible($user),
-            'referral_eligible' => $this->referralCommissionService->isEligible($user),
+            'referral_eligible' => true,
             'state' => $state?->state,
             'district' => $state?->district,
             'taluka' => $state?->taluka,
@@ -546,7 +541,7 @@ class AuthController extends Controller
             'profile_image_change_count' => (int) $user->profile_image_change_count,
             'referral_code' => $user->referralCode(),
             'has_blue_tick' => $this->referralCommissionService->isEligible($user),
-            'referral_eligible' => $this->referralCommissionService->isEligible($user),
+            'referral_eligible' => true,
             'state' => $state?->state,
             'district' => $state?->district,
             'taluka' => $state?->taluka,

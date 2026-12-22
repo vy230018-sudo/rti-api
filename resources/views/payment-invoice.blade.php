@@ -1,10 +1,21 @@
 <!doctype html>
 <html lang="en">
 <body>
-    <h1>RTI India News Tax Invoice</h1>
-    <p>RTI India News Network<br>
-        Nariman Point, Mumbai, Maharashtra, India - 400021<br>
-        GSTIN 27AABCR1234F1Z5</p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 16px;">
+        <tr>
+            <td style="vertical-align: middle;">
+                <h1 style="margin: 0 0 8px;">RTI India News Tax Invoice</h1>
+                <p style="margin: 0;">RTI India News Network<br>
+                    Nariman Point, Mumbai, Maharashtra, India - 400021<br>
+                    GSTIN 27AABCR1234F1Z5</p>
+            </td>
+            @if ($logoDataUri)
+                <td align="right" style="vertical-align: middle;">
+                    <img src="{{ $logoDataUri }}" alt="RTI Media logo" width="110" style="display: block; width: 110px; height: auto;">
+                </td>
+            @endif
+        </tr>
+    </table>
 
     <p>Invoice {{ $invoiceNumber }}<br>
         Date {{ $date->format('d M Y') }}<br>

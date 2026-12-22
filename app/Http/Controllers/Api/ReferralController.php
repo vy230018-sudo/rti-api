@@ -53,12 +53,6 @@ class ReferralController extends Controller
         ]);
     }
 
-    if (! $this->commissionService->isEligible($referrer)) {
-        throw ValidationException::withMessages([
-            'referral_code' => ['This referral code belongs to a user without an active Premium/Blue Tick role subscription.'],
-        ]);
-    }
-
     DB::beginTransaction();
 
     try {
@@ -138,8 +132,8 @@ public function index(Request $request): JsonResponse
         'referrals'         => $referrals,
         'referred_users'    => $referredUsers,
         'applied_referral'  => $appliedReferral ? $this->formatReferral($appliedReferral) : null,
-        'referral_eligible' => $this->commissionService->isEligible($user),
-        'eligibility_message' => 'Referral benefits require an active Premium/Blue Tick role subscription and are generated only on successful eligible subscription payments.',
+        'referral_eligible' => true,
+        'eligibility_message' => 'Referral benefits are generated on successful Role, Ads, and Ecom subscription payments.',
     ]);
 }
 

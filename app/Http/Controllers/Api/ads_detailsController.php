@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\ValidatesVideoDuration;
 use App\Models\ads_details;
 use App\Models\UserBlock;
 use App\Models\UserSubscription;
@@ -12,6 +13,8 @@ use Illuminate\Validation\Rule;
 
 class ads_detailsController extends Controller
 {
+    use ValidatesVideoDuration;
+
     public function adminIndex(Request $request): JsonResponse
     {
         $query = ads_details::query()->with(['user', 'subscription'])->latest('created_at');
@@ -325,7 +328,7 @@ class ads_detailsController extends Controller
         if ($request->hasFile($field)) {
 
             $request->validate($mediaType === 2
-                ? [$field => ['file', 'mimes:mp4,mov,avi,webm', 'max:10240']]
+                ? [$field => ['file', 'mimes:mp4,mov,avi,webm']]
                 : ['image' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048']]
             );
 
@@ -356,6 +359,10 @@ class ads_detailsController extends Controller
             |--------------------------------------------------------------------------
             */
             $file = $request->file($field);
+
+            if ($mediaType === 2) {
+                $this->assertVideoDuration($file, $field);
+            }
 
             $filename = uniqid('ads_', true)
                 . '_' . time()

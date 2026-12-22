@@ -21,6 +21,7 @@ class ReferralCommissionService
     {
     }
 
+    /** Role subscription status is used for the blue-tick UI only. */
     public function isEligible(User $user): bool
     {
         return UserSubscription::query()->active()->where('user_id', (string) $user->id)->exists();
@@ -76,7 +77,10 @@ class ReferralCommissionService
             $row = $rateRows->get($level);
             $percentage = $row ? ($row->status ? (float) $row->percentage : null) : (self::DEFAULT_RATES[$level] ?? null);
 
-            if ($percentage !== null && $percentage > 0 && $this->isEligible($recipient)) {
+            // Referral earning is not tied to the recipient having a Role
+            // subscription. A valid referrer earns for every eligible paid
+            // Role, Ads, or Ecom purchase made by their referral chain.
+            if ($percentage !== null && $percentage > 0) {
                 DB::transaction(function () use ($payment, $recipient, $relationship, $parentId, $joiningUser, $level, $percentage, $columns) {
                     $values = [
                         'referral_id' => $relationship->id,

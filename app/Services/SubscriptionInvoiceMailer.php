@@ -28,7 +28,11 @@ class SubscriptionInvoiceMailer
         $interstate = $state !== '' && !in_array($state, ['mh', '27'], true) && !str_contains($state, 'maharashtra');
         $cgst = round($gst / 2, 2);
         $taxes = $interstate ? ['IGST (18%)' => $gst] : ['CGST (9%)' => $cgst, 'SGST (9%)' => round($gst - $cgst, 2)];
-        $data = compact('row', 'date', 'invoiceNumber', 'amount', 'taxable', 'taxes');
+        $logoPath = public_path('images/rti-media-logo.png');
+        $logoDataUri = is_file($logoPath)
+            ? 'data:image/png;base64,'.base64_encode((string) file_get_contents($logoPath))
+            : null;
+        $data = compact('row', 'date', 'invoiceNumber', 'amount', 'taxable', 'taxes', 'logoDataUri');
 
         $pdf = new Dompdf(['defaultFont' => 'DejaVu Sans', 'isRemoteEnabled' => false]);
         $pdf->loadHtml(view('payment-invoice', $data)->render(), 'UTF-8');

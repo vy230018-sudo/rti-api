@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\HandlesNewsMedia;
+use App\Http\Controllers\Concerns\ValidatesVideoDuration;
 use App\Http\Controllers\Controller;
 use App\Models\News;
 use App\Models\UserBlock;
@@ -20,6 +21,7 @@ use Illuminate\Support\Str;
 class NewsController extends Controller
 {
     use HandlesNewsMedia;
+    use ValidatesVideoDuration;
 
     /** Feed page kitni der (seconds) cache rahega. */
     protected const FEED_CACHE_SECONDS = 20;
@@ -466,8 +468,8 @@ class NewsController extends Controller
         }
 
         $request->validate([
-            'media' => ['nullable', 'file', 'mimes:mp4,mov,avi', 'max:10240'],
-            'video' => ['nullable', 'file', 'mimes:mp4,mov,avi', 'max:10240'],
+            'media' => ['nullable', 'file', 'mimes:mp4,mov,avi'],
+            'video' => ['nullable', 'file', 'mimes:mp4,mov,avi'],
         ]);
         
         if (! $file->isValid()) {
@@ -478,6 +480,8 @@ class NewsController extends Controller
 
             return null;
         }
+
+        $this->assertVideoDuration($file, $request->hasFile('video') ? 'video' : 'media');
 
         $extension = strtolower($file->getClientOriginalExtension() ?: (string) $file->guessExtension());
         $extension = $extension !== '' ? $extension : 'mp4';
