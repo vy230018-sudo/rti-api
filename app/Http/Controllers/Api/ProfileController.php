@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Models\UserSubscription;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
 class ProfileController extends Controller
@@ -173,43 +175,65 @@ class ProfileController extends Controller
             'profile_image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        $user = $request->user();
+        $userId = $request->user()->getKey();
+        $uploadedFile = null;
 
-        $hasEligibleSubscription = UserSubscription::query()
-            ->active()
-            ->where('user_id', (string) $user->id)
-            ->whereHas('plan')
-            ->exists();
+        try {
+            $result = DB::transaction(function () use ($userId, $validated, &$uploadedFile): array {
+                $user = User::query()->lockForUpdate()->findOrFail($userId);
+                $changeCount = (int) $user->profile_image_change_count;
+                $requiresApproval = $changeCount > 0 || $user->pending_profile_image !== null;
 
-        if (! $hasEligibleSubscription && (int) $user->profile_image_change_count >= 1) {
+                if ($requiresApproval && ! UserSubscription::query()
+                    ->active()
+                    ->where('user_id', (string) $user->id)
+                    ->whereHas('plan')
+                    ->exists()) {
+                    return [];
+                }
+
+                $destinationDir = public_path('storage/profile-images');
+                if (! is_dir($destinationDir) && ! mkdir($destinationDir, 0755, true) && ! is_dir($destinationDir)) {
+                    throw new \RuntimeException('Could not create the profile image directory.');
+                }
+
+                $file = $validated['profile_image'];
+                $filename = Str::random(40).'.'.$file->extension();
+                $file->move($destinationDir, $filename);
+                $uploadedFile = $destinationDir.DIRECTORY_SEPARATOR.$filename;
+                $path = 'profile-images/'.$filename;
+
+                $changes = ['profile_image_change_count' => max(1, $changeCount + 1)];
+                if ($requiresApproval) {
+                    $changes['pending_profile_image'] = $path;
+                    $changes['profile_update_status'] = 1;
+                } else {
+                    $changes['profile_image'] = $path;
+                }
+                $user->forceFill($changes)->save();
+
+                return ['user' => $user, 'requiresApproval' => $requiresApproval];
+            });
+        } catch (\Throwable $error) {
+            if ($uploadedFile !== null) {
+                File::delete($uploadedFile);
+            }
+            throw $error;
+        }
+
+        if ($result === []) {
             return response()->json([
                 'code' => 'photo_change_limit',
-                'message' => 'Free photo change already used. Take a Role or Premium subscription.',
+                'message' => 'An active Role or Premium subscription is required to change your profile photo again.',
             ], 403);
         }
 
-        // Symlink (public/storage) par depend na karke, seedha public folder mein save karein.
-        // Isse "storage/app/public -> public/storage" symlink broken hone par bhi image serve hoti rahegi.
-        $destinationDir = public_path('storage/profile-images');
-        if (! is_dir($destinationDir)) {
-            mkdir($destinationDir, 0755, true);
-        }
-
-        $file = $validated['profile_image'];
-        $filename = Str::random(40) . '.' . $file->getClientOriginalExtension();
-        $file->move($destinationDir, $filename);
-
-        $path = 'profile-images/' . $filename;
-
-        $user->forceFill([
-            'pending_profile_image' => $path,
-            'profile_update_status' => 1,
-            'profile_image_change_count' => (int) $user->profile_image_change_count + 1,
-        ])->save();
-
         return response()->json([
-            'message' => 'Profile image uploaded. Pending admin approval.',
-            'profile' => $this->formatProfile($user->fresh()),
+            'message' => $result['requiresApproval']
+                ? 'Profile photo submitted for admin approval.'
+                : 'Profile photo updated.',
+            'requires_approval' => $result['requiresApproval'],
+            'profile' => $this->formatProfile($result['user']),
         ]);
     }
 

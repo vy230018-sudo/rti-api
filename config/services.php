@@ -50,6 +50,7 @@ return [
         'credentials' => env('FIREBASE_CREDENTIALS', storage_path('app/rti-news-653de-firebase-adminsdk-fbsvc-a5d7e68e03.json')),
     ],
 
+
     'razorpay' => [
         'key' => env('RAZORPAY_KEY'),
         'secret' => env('RAZORPAY_SECRET'),

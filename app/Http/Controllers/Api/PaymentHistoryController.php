@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\PaymentHistoryService;
+use App\Services\SubscriptionInvoiceMailer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 class PaymentHistoryController extends Controller
 {
@@ -21,6 +23,37 @@ class PaymentHistoryController extends Controller
         $filters['user_id'] = $request->user()->id; // hamesha token se, request param se nahi
 
         return $this->respond($request, $filters);
+    }
+
+    public function sendInvoice(Request $request, SubscriptionInvoiceMailer $mailer): JsonResponse
+    {
+        $paymentId = $request->input('payment_id');
+        if (is_int($paymentId)) {
+            $request->merge(['payment_id' => (string) $paymentId]);
+        }
+        $data = $request->validate(['payment_id' => ['required', 'string', 'max:100']]);
+        $user = $request->user();
+        $reference = $data['payment_id'];
+
+        $query = $this->history->query(['user_id' => $user->id, 'status' => 'paid']);
+        $payment = ctype_digit($reference)
+            ? $query->whereKey($reference)->first()
+            : $query->where('razorpay_payment_id', $reference)->first();
+
+        if ($payment === null) {
+            return response()->json(['code' => 'payment_not_found', 'message' => 'Paid transaction not found.'], 404);
+        }
+        abort_unless(filter_var($user->email, FILTER_VALIDATE_EMAIL), 422, 'A valid account email is required.');
+
+        try {
+            $mailer->send($payment, $user);
+        } catch (Throwable $error) {
+            report($error);
+
+            return response()->json(['message' => 'Invoice email could not be sent. Please try again later.'], 503);
+        }
+
+        return response()->json(['message' => 'Invoice copy sent to your registered email.']);
     }
 
     /** GET /rti-admin/payment-history?user_id=&module=&status=&from=&to=&search= */

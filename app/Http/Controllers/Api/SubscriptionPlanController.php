@@ -106,23 +106,23 @@ class SubscriptionPlanController extends Controller
         ]);
     }
 
-    public function adminUpdateStatus(Request $request, int $id): JsonResponse
-    {
-        $subscriptionPlan = SubscriptionPlan::query()->findOrFail($id);
+   public function adminUpdateStatus(Request $request, int $id): JsonResponse
+{
+    $subscriptionPlan = SubscriptionPlan::query()->findOrFail($id);
 
-        $validated = $request->validate([
-            'status' => ['required', Rule::in([0, 1, '0', '1'])],
-        ]);
+    $validated = $request->validate([
+        'status' => ['required', Rule::in([0, 1, '0', '1'])],
+    ]);
 
-        $subscriptionPlan->forceFill([
-            'status' => (int) $validated['status'],
-        ])->save();
+    $subscriptionPlan->forceFill([
+        'status' => (int) $validated['status'],
+    ])->save();
 
-        return response()->json([
-            'message' => 'Subscription ad status updated successfully.',
-            'subscription_plan' => $this->formatSubscriptionPlan($this->syncAutoInactivePlan($subscriptionPlan->fresh())),
-        ]);
-    }
+    return response()->json([
+        'message' => 'Subscription ad status updated successfully.',
+        'subscription_plan' => $this->formatSubscriptionPlan($subscriptionPlan->fresh()),
+    ]);
+}
 
     public function adminDestroy(int $id): JsonResponse
     {

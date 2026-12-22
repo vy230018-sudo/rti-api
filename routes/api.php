@@ -47,16 +47,17 @@ use Illuminate\Support\Facades\Route;
 
 $registerRoutes = function (): void {
     Route::get('/test-mail', function () {
-        Mail::raw('Test email from Laravel', function ($message) {
-            $message->to('khushiroofze@gmail.com')->subject('Test Mail');
+        Mail::mailer('smtp')->raw('SMTP Configuration Testing Successful!', function ($message) {
+            $message->to('developervivek323218@gmail.com')->subject('SMTP Test Email');
         });
 
-        return response()->json(['message' => 'Mail sent!']);
-    });
+        return response()->json(['message' => 'SMTP server accepted the test email.']);
+    })->middleware('throttle:2,1');
 
     // Restrict these routes with your admin middleware in production if appropriate.
     Route::prefix('youtube')->group(function () {
-        Route::get('/auth', [YoutubeController::class, 'auth']);
+        Route::get('/auth', [YoutubeController::class, 'auth'])->middleware(AuthenticateWithJwt::class);
+        Route::get('/connection-status', [YoutubeController::class, 'connectionStatus'])->middleware(AuthenticateWithJwt::class);
         Route::get('/callback', [YoutubeController::class, 'callback']);
         Route::post('/live/create', [YoutubeController::class, 'create']);
         Route::post('/live/start', [YoutubeController::class, 'start']);
@@ -110,11 +111,11 @@ $registerRoutes = function (): void {
         Route::match(['delete', 'post'], '/comments/{commentId}', [CommentController::class, 'destroy']);
            // Comment edit / like, reply add / edit / delete / like (naye APIs)
         // PUT/PATCH ke saath POST bhi allowed: kai shared hosts/WAF PUT & PATCH par 403 dete hain.
-        Route::match(['put', 'patch', 'post'], '/comments/{commentId}', [CommentInteractionController::class, 'updateComment'])->whereNumber('commentId');
+        Route::match(['put', 'patch'], '/comments/{commentId}', [CommentInteractionController::class, 'updateComment'])->whereNumber('commentId');
         Route::post('/comments/{commentId}/like', [CommentInteractionController::class, 'likeComment'])->whereNumber('commentId');
         Route::post('/comments/{commentId}/replies', [CommentInteractionController::class, 'storeReply'])->whereNumber('commentId');
         Route::match(['put', 'patch', 'post'], '/comment-replies/{replyId}', [CommentInteractionController::class, 'updateReply'])->whereNumber('replyId');
-        Route::match(['delete', 'post'], '/comment-replies/{replyId}', [CommentInteractionController::class, 'destroyReply'])->whereNumber('replyId');
+        Route::post('/comment-replies/{replyId}', [CommentInteractionController::class, 'destroyReply'])->whereNumber('replyId');
         Route::post('/comment-replies/{replyId}/like', [CommentInteractionController::class, 'likeReply'])->whereNumber('replyId');
         Route::get('/my-news', [NewsController::class, 'myNews']);
         Route::get('/my-news/{id}', [NewsController::class, 'showMyNews']);
@@ -130,6 +131,7 @@ $registerRoutes = function (): void {
 
         // Payment history (Roles + Ads + Ecom + Quiz)
         Route::get('/payment-history', [PaymentHistoryController::class, 'index']);
+        Route::post('/payment/send-invoice', [PaymentHistoryController::class, 'sendInvoice'])->middleware('throttle:6,1');
         // Quiz subscription (user side)
         Route::get('/my-quiz-subscriptions', [QuizSubscriptionController::class, 'mySubscriptions']);
         Route::post('/quiz-subscriptions/purchase', [QuizSubscriptionController::class, 'purchase']);
@@ -146,7 +148,7 @@ $registerRoutes = function (): void {
         Route::get('/ecom-details/{id}', [EcomDetailController::class, 'show']);
         Route::post('/ecom-details/{id}', [EcomDetailController::class, 'update']);
         Route::patch('/ecom-details/{id}/status', [EcomDetailController::class, 'updateStatus']);
-        Route::match(['delete', 'post'], '/ecom-details/{id}', [EcomDetailController::class, 'destroy']);
+        Route::delete('/ecom-details/{id}', [EcomDetailController::class, 'destroy']);
         // User Quiz APIs
         Route::post('/quiz/start', [QuizController::class, 'startQuiz']);
         Route::post('/quiz/submit', [QuizController::class, 'submitQuiz']);
@@ -164,7 +166,8 @@ $registerRoutes = function (): void {
         Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
         Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
         Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead']);
-        Route::match(['delete', 'post'], '/notifications/{id}', [NotificationController::class, 'destroy']);
+        Route::delete('/notifications/{id}', [NotificationController::class, 'destroy']);
+        Route::post('/notifications/{id}/delete', [NotificationController::class, 'destroy']);
         Route::post('/device-tokens', [DeviceTokenController::class, 'store']);
         Route::match(['delete', 'post'], '/device-tokens', [DeviceTokenController::class, 'destroy']);
 
@@ -307,26 +310,26 @@ $registerRoutes = function (): void {
                 Route::get('/ads-views/{id}', [ads_viewController::class, 'adminShow']);
                 Route::get('/subscription-plans', [SubscriptionPlanController::class, 'adminIndex']);
                 Route::post('/subscription-plans', [SubscriptionPlanController::class, 'adminStore']);
-                Route::get('/subscription-plans/{id}', [SubscriptionPlanController::class, 'adminShow']);
+                Route::get('/subscription-plans/{id}', [SubscriptionPlanController::class, 'adminShow'])->whereNumber('id');
                 Route::put('/subscription-plans/{id}', [SubscriptionPlanController::class, 'adminUpdate']);
                 Route::get('/subscription-plans/purchasers', [PaymentHistoryController::class, 'purchasers'])->defaults('module', 'ads');
                 Route::get('/subscription-plans/{id}/purchasers', [PaymentHistoryController::class, 'purchasers'])->defaults('module', 'ads');
-                Route::patch('/subscription-plans/{id}/status', [SubscriptionPlanController::class, 'adminUpdateStatus']);
+                Route::post('/subscription-plans/{id}/status', [SubscriptionPlanController::class, 'adminUpdateStatus'])->whereNumber('id');
                 Route::match(['delete', 'post'], '/subscription-plans/{id}', [SubscriptionPlanController::class, 'adminDestroy']);
                 Route::patch('/subscription-plans/{id}/restore', [SubscriptionPlanController::class, 'adminRestore']);
                 Route::get('/role-subscription-plans', [RoleSubscriptionController::class, 'adminIndex']);
                 Route::post('/role-subscription-plans', [RoleSubscriptionController::class, 'adminStore']);
                 Route::get('/role-subscription-plans/{id}', [RoleSubscriptionController::class, 'adminShow']);
-                Route::put('/role-subscription-plans/{id}', [RoleSubscriptionController::class, 'adminUpdate']);
-                Route::patch('/role-subscription-plans/{id}', [RoleSubscriptionController::class, 'adminUpdate']);
+                Route::match(['put', 'patch', 'post'], '/role-subscription-plans/{id}', [RoleSubscriptionController::class, 'adminUpdate']);
                 Route::patch('/role-subscription-plans/{id}/status', [RoleSubscriptionController::class, 'adminUpdateStatus']);
-                Route::match(['delete', 'post'], '/role-subscription-plans/{id}', [RoleSubscriptionController::class, 'adminDestroy']);
+                Route::delete('/role-subscription-plans/{id}', [RoleSubscriptionController::class, 'adminDestroy']);
+                Route::post('/role-subscription-plans/{id}/delete', [RoleSubscriptionController::class, 'adminDestroy']);
                 Route::patch('/role-subscription-plans/{id}/restore', [RoleSubscriptionController::class, 'adminRestore']);
                 Route::get('/ecom-subscriptions', [EcomSubscriptionController::class, 'adminIndex']);
                 
                 Route::get('/subscription-purchases', [SubscriptionPurchaseController::class, 'adminIndex']);
                 Route::post('/ecom-subscriptions', [EcomSubscriptionController::class, 'adminStore']);
-                Route::get('/ecom-subscriptions/{id}', [EcomSubscriptionController::class, 'adminShow']);
+                Route::get('/ecom-subscriptions/{id}', [EcomSubscriptionController::class, 'adminShow'])->whereNumber('id');
                 Route::get('/ecom-subscriptions/purchasers', [PaymentHistoryController::class, 'purchasers'])->defaults('module', 'ecom');
                 Route::get('/ecom-subscriptions/{id}/purchasers', [PaymentHistoryController::class, 'purchasers'])->defaults('module', 'ecom');
                 Route::put('/ecom-subscriptions/{id}', [EcomSubscriptionController::class, 'adminUpdate']);

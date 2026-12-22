@@ -27,24 +27,47 @@ class YoutubeService
 {
     private const SCOPES = [YouTube::YOUTUBE_FORCE_SSL];
 
-    public function authorizationUrl(): string
+    public function authorizationUrl(string $userId): string
     {
         $client = $this->client();
+        $redirect = parse_url((string) config('services.youtube.redirect_uri'));
+        $host = trim($redirect['host'] ?? '', '[]');
+        $scheme = $redirect['scheme'] ?? '';
+        $loopback = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+        if ($host === '' || (! $loopback && ($scheme !== 'https' || filter_var($host, FILTER_VALIDATE_IP))) ||
+            ($loopback && ! in_array($scheme, ['http', 'https'], true))) {
+            throw new RuntimeException('Configure YouTube OAuth with an HTTPS redirect URI on your domain.');
+        }
+
         $client->setAccessType('offline');
         $client->setPrompt('consent');
         $state = Str::random(64);
-        Cache::put('youtube_oauth_state_'.$state, true, now()->addMinutes(10));
+        Cache::put('youtube_oauth_state_'.$state, $userId, now()->addMinutes(10));
         $client->setState($state);
 
         return $client->createAuthUrl();
     }
 
-    public function validateState(string $state): bool
+    public function consumeState(string $state): ?string
     {
-        return (bool) Cache::pull('youtube_oauth_state_'.$state);
+        $userId = Cache::pull('youtube_oauth_state_'.$state);
+
+        return is_string($userId) && $userId !== '' ? $userId : null;
     }
 
-    public function handleCallback(string $code): void
+    public function isConnected(string $userId): bool
+    {
+        $confirmedToken = Cache::get('youtube_oauth_connected_'.$userId);
+        if (! is_string($confirmedToken)) {
+            return false;
+        }
+
+        $refreshToken = YoutubeOauthToken::query()->whereKey(1)->value('refresh_token');
+
+        return is_string($refreshToken) && hash_equals($confirmedToken, hash('sha256', $refreshToken));
+    }
+
+    public function handleCallback(string $code, string $userId): void
     {
         $client = $this->client();
         $token = $client->fetchAccessTokenWithAuthCode($code);
@@ -57,6 +80,7 @@ class YoutubeService
         // Stored encrypted through the Eloquent encrypted cast; avoids plaintext .env storage.
         YoutubeOauthToken::query()->updateOrCreate(['id' => 1], ['refresh_token' => $token['refresh_token']]);
         session()->put('youtube_refresh_token', $token['refresh_token']);
+        Cache::forever('youtube_oauth_connected_'.$userId, hash('sha256', $token['refresh_token']));
     }
 
     public function createLive(array $data): YoutubeLiveStream

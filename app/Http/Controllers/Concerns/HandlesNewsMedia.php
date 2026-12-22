@@ -102,7 +102,7 @@ trait HandlesNewsMedia
             'images' => ['nullable', 'array', 'max:10'],
             'images.*' => ['file', 'mimes:jpg,jpeg,png', 'max:2048'],
             'media' => ['nullable'],
-            'media.*' => ['file', 'mimes:jpg,jpeg,png', 'max:2048'],
+            'media.*' => ['file', 'mimes:jpg,jpeg,png', 'max:10240'],
         ]);
 
         $directory = public_path('storage/news/images');

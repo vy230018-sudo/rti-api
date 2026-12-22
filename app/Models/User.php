@@ -47,10 +47,10 @@ class User extends Authenticatable
         return $this->hasMany(Referral::class, 'user_id', 'id');
     }
 
-    public function referralCode(): string
-    {
-        return 'RTI'.str_pad((string) $this->getKey(), 6, '0', STR_PAD_LEFT);
-    }
+   public function referralCode(): string
+   {
+    return (string) $this->referral_code;
+   }
 
     public function quizAttempts()
 {

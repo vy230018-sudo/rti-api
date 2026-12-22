@@ -183,15 +183,40 @@ class EcomEnquiryController extends Controller
 
     public function update(Request $request, int $id): JsonResponse
     {
+        $userId = (int) $request->user()->id;
+
         $enquiry = EcomEnquiry::query()
-            ->where('user_id', (int) $request->user()->id)
             ->where('is_deleted', 1)
+            ->where(function ($query) use ($userId) {
+                $query->where('user_id', $userId)
+                    ->orWhereHas('detail', fn ($detail) => $detail->where('user_id', $userId));
+            })
             ->findOrFail($id);
 
-        $validated = $this->validatePayload($request, true);
+        $enquiry->loadMissing('detail');
+        $isProductOwner = (int) $enquiry->detail?->user_id === $userId
+            && (int) $enquiry->user_id !== $userId;
 
-        $enquiry->fill($validated);
-        $enquiry->save();
+        if ($isProductOwner) {
+            // Product owners can move received enquiries through the workflow,
+            // but cannot edit the enquirer's submitted details.
+            if (! $request->has('enq_status') && $request->has('status')) {
+                $request->merge(['enq_status' => $request->input('status')]);
+            }
+
+            $validated = $request->validate([
+                'enq_status' => ['required', Rule::in([1, 2, 3, '1', '2', '3'])],
+            ]);
+
+            $enquiry->forceFill([
+                'enq_status' => (int) $validated['enq_status'],
+            ])->save();
+        } else {
+            $validated = $this->validatePayload($request, true);
+
+            $enquiry->fill($validated);
+            $enquiry->save();
+        }
 
         return response()->json([
             'message' => 'Ecom enquiry updated successfully.',

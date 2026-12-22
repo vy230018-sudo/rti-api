@@ -1,8 +1,10 @@
 <?php
 
+$uatOrigins = 'https://uat.bhartiyamahitiadhikar.com,https://uatadmin.bhartiyamahitiadhikar.com,https://uatapi.bhartiyamahitiadhikar.com';
+
 $allowedOrigins = array_values(array_filter(array_map(
     static fn (string $origin): string => trim($origin),
-    explode(',', (string) env('CORS_ALLOWED_ORIGINS', '*'))
+    explode(',', (string) env('CORS_ALLOWED_ORIGINS', $uatOrigins))
 )));
 
 $allowedMethods = array_values(array_filter(array_map(
@@ -26,13 +28,11 @@ return [
     |
     */
 
-    'paths' => ['*'],
+    'paths' => [],
 
     'allowed_methods' => $allowedMethods === [] ? ['*'] : $allowedMethods,
 
-    'allowed_origins' => $allowedOrigins === [
-        
-    ] ? ['*'] : $allowedOrigins,
+    'allowed_origins' => $allowedOrigins,
 
     'allowed_origins_patterns' => [],
 

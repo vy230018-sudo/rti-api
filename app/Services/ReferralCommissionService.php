@@ -29,14 +29,19 @@ class ReferralCommissionService
     /** Admin ne rate table mein row na banayi ho tab ye default % lagte hain. */
     public const DEFAULT_RATES = [1 => 10, 2 => 5, 3 => 3, 4 => 2, 5 => 1];
 
-    /**
-     * Role subscription payment 'paid' hone ke baad upar ke 5 levels ko commission do:
-     * referral_commissions mein row + referrer ke wallet (pending bucket) mein credit.
-     * Idempotent: same payment par dobara chalane se double credit nahi hota.
-     */
     public function createForPaidRoleSubscription(SubscriptionPayment $payment): void
     {
-        if ($payment->subscription_type !== 'role' || $payment->status !== 'paid') {
+        if ($payment->subscription_type === 'role') {
+            $this->createForPaidSubscription($payment);
+        }
+    }
+
+    /**
+     * Credit eligible referrers for a paid subscription once per payment and recipient.
+     */
+    public function createForPaidSubscription(SubscriptionPayment $payment): void
+    {
+        if ($payment->status !== 'paid' || ! in_array($payment->subscription_type, ['role', 'ads', 'ecom'], true)) {
             return;
         }
 
@@ -82,11 +87,11 @@ class ReferralCommissionService
                         'commission_amount' => round((float) $payment->amount * $percentage / 100, 2),
                         'base_amount' => round((float) $payment->amount, 2),
                         'currency' => $payment->currency ?? 'INR',
-                        'source_type' => 'role_subscription',
+                        'source_type' => $payment->subscription_type.'_subscription',
                         'source_id' => (string) $payment->id,
                         'plan_id' => (string) $payment->plan_id,
-                        'available_at' => now()->addDays(WalletService::HOLD_DAYS),
-                        'status' => 'pending',
+                        'available_at' => now(),
+                        'status' => 'approved',
                         'is_deleted' => 1,
                     ];
 
@@ -100,7 +105,7 @@ class ReferralCommissionService
 
                     // Sirf pehli baar wallet mein credit (double credit se bachav).
                     if ($commission->wasRecentlyCreated) {
-                        $this->wallet->creditPendingCommission($commission);
+                        $this->wallet->creditApprovedCommission($commission);
                     }
                 });
             }
@@ -110,6 +115,36 @@ class ReferralCommissionService
                 ->where('is_deleted', 1)
                 ->value('from_user_id');
         }
+    }
+
+    /**
+     * Re-process already paid subscriptions for referred users.
+     *
+     * This is intentionally idempotent: createForPaidSubscription() uses the
+     * payment/user unique key, so a retry repairs missed commissions without
+     * creating duplicate wallet credits.
+     *
+     * @param  iterable<int|string>  $userIds
+     */
+    public function reconcileForUsers(iterable $userIds): void
+    {
+        $userIds = collect($userIds)
+            ->filter(fn ($id) => $id !== null && $id !== '')
+            ->map(fn ($id) => (string) $id)
+            ->unique()
+            ->values();
+
+        if ($userIds->isEmpty()) {
+            return;
+        }
+
+        SubscriptionPayment::query()
+            ->whereIn('user_id', $userIds->all())
+            ->where('status', 'paid')
+            ->whereIn('subscription_type', ['role', 'ads', 'ecom'])
+            ->orderBy('id')
+            ->get()
+            ->each(fn (SubscriptionPayment $payment) => $this->createForPaidSubscription($payment));
     }
 
     /** referral_commissions ke actual columns (ek baar nikaal ke cache). */

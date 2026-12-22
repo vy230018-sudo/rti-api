@@ -71,8 +71,25 @@ class QuizSubscriptionController extends Controller
 
     public function purchase(Request $request): JsonResponse
     {
-        $data = $request->validate(['plan_id' => ['required', 'integer']]);
-        $plan = QuizSubscriptionPlan::query()->visible()->findOrFail($data['plan_id']);
+        $data = $request->validate([
+            'plan_id' => [
+                'required',
+                'integer',
+                Rule::exists('quiz_subscription_plans', 'id')->where(
+                    fn ($query) => $query->where('status', 1)->where('is_deleted', 1)
+                ),
+            ],
+        ], [
+            'plan_id.exists' => 'This quiz subscription plan is no longer available. Please refresh the plans and try again.',
+        ]);
+
+        $plan = QuizSubscriptionPlan::query()->visible()->find($data['plan_id']);
+        if (! $plan) {
+            return response()->json([
+                'message' => 'This quiz subscription plan is no longer available. Please refresh the plans and try again.',
+                'code' => 'quiz_plan_unavailable',
+            ], 422);
+        }
         $amount = (float) ($plan->offer_price ?? $plan->price);
         if ($amount <= 0) return response()->json(['message' => 'The selected plan must have a price greater than zero.'], 422);
 
@@ -108,7 +125,9 @@ class QuizSubscriptionController extends Controller
 
                 if ($existing) return $existing;
             }
-            $plan = QuizSubscriptionPlan::query()->visible()->findOrFail($payment->plan_id);
+            // A plan may be disabled after payment starts; historical payments
+            // must still be verifiable, so do not apply the public visibility scope here.
+            $plan = QuizSubscriptionPlan::query()->findOrFail($payment->plan_id);
             $startDate = Carbon::today();
             $subscription = UserQuizSubscription::query()->create(['user_id' => $payment->user_id, 'quiz_subscription_plan_id' => $plan->id, 'payment_id' => $payment->id, 'price' => $payment->amount, 'quiz_count' => $plan->quiz_count, 'start_date' => $startDate, 'end_date' => $plan->days ? $startDate->copy()->addDays($plan->days) : null, 'payment_status' => 1, 'transaction' => $data['razorpay_payment_id'], 'status' => 1]);
             $payment->forceFill(['user_quiz_subscription_id' => $subscription->id, 'razorpay_payment_id' => $data['razorpay_payment_id'], 'razorpay_signature' => $data['razorpay_signature'], 'status' => 'paid', 'failure_code' => null, 'failure_description' => null])->save();

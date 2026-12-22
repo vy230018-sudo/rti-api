@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
  * poora audit trail mile.
  *
  * Balance flow:
- *   commission create  -> pending_balance +
+ *   commission create  -> approved_balance +, total_earned +
  *   admin approve      -> pending_balance -, approved_balance +, total_earned +
  *   admin reverse      -> pending/approved -, reversed_balance +
  *   withdrawal request -> locked_balance +
@@ -26,8 +26,6 @@ use Illuminate\Validation\ValidationException;
  */
 class WalletService
 {
-    public const HOLD_DAYS = 7; // commission kitne din baad approve-eligible hoga
-
     /** Wallet nikaalo, na ho to bana do. */
     public function wallet(string $userId): UserWallet
     {
@@ -113,6 +111,43 @@ class WalletService
                 ],
                 'performed_by' => 'system',
             ]);
+        });
+    }
+
+    /** New commissions are credited directly to the approved wallet balance. */
+    public function creditApprovedCommission(ReferralCommission $commission): ReferralCommission
+    {
+        return DB::transaction(function () use ($commission) {
+            $wallet = $this->lock((string) $commission->user_id);
+            $commission = ReferralCommission::query()->lockForUpdate()->findOrFail($commission->id);
+
+            if ($commission->status !== 'approved' || $commission->wallet_transaction_id !== null) {
+                throw ValidationException::withMessages([
+                    'status' => ['Only uncredited approved commissions can be credited.'],
+                ]);
+            }
+
+            $amount = (float) $commission->commission_amount;
+            $wallet->approved_balance = (float) $wallet->approved_balance + $amount;
+            $wallet->total_earned = (float) $wallet->total_earned + $amount;
+
+            $transaction = $this->record($wallet, [
+                'type' => WalletTransaction::TYPE_COMMISSION_APPROVED,
+                'direction' => 'credit',
+                'amount' => $amount,
+                'reference_type' => 'referral_commission',
+                'reference_id' => $commission->id,
+                'description' => "Level {$commission->level} commission approved",
+                'meta' => ['level' => $commission->level],
+                'performed_by' => 'system',
+            ]);
+
+            $commission->forceFill([
+                'approved_at' => now(),
+                'wallet_transaction_id' => $transaction->id,
+            ])->save();
+
+            return $commission->refresh();
         });
     }
 

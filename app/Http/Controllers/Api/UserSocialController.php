@@ -55,22 +55,30 @@ class UserSocialController extends Controller
 
     public function followers(Request $request): JsonResponse
     {
-        $user = $request->user();
+        $filters = $request->validate(['user_id' => ['sometimes', 'required', 'integer', 'min:1']]);
+        $userId = isset($filters['user_id'])
+            ? User::query()->findOrFail($filters['user_id'])->id
+            : $request->user()->id;
 
         return response()->json([
+            'user_id' => (int) $userId,
             'followers' => UserFollow::query()->with('follower')
-                ->where('following_id', $user->id)->latest('id')->get()
+                ->where('following_id', $userId)->latest('id')->get()
                 ->map(fn (UserFollow $follow) => $this->formatUser($follow->follower)),
         ]);
     }
 
     public function following(Request $request): JsonResponse
     {
-        $user = $request->user();
+        $filters = $request->validate(['user_id' => ['sometimes', 'required', 'integer', 'min:1']]);
+        $userId = isset($filters['user_id'])
+            ? User::query()->findOrFail($filters['user_id'])->id
+            : $request->user()->id;
 
         return response()->json([
+            'user_id' => (int) $userId,
             'following' => UserFollow::query()->with('following')
-                ->where('follower_id', $user->id)->latest('id')->get()
+                ->where('follower_id', $userId)->latest('id')->get()
                 ->map(fn (UserFollow $follow) => $this->formatUser($follow->following)),
         ]);
     }

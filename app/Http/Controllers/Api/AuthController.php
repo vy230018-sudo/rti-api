@@ -7,6 +7,7 @@ use App\Models\Referral;
 use App\Models\User;
 use App\Services\JwtService;
 use App\Services\ReferralCommissionService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class AuthController extends Controller
 {
@@ -314,15 +316,14 @@ class AuthController extends Controller
 
         $otp = (string) random_int(100000, 999999);
 
-        \DB::table('password_reset_tokens')->updateOrInsert(
-            ['email' => $validated['email']],
-            [
-                'token' => Hash::make($otp),
-                'created_at' => now(),
-            ]
-        );
+        \DB::transaction(function () use ($validated, $otp): void {
+            \DB::table('password_reset_tokens')->updateOrInsert(
+                ['email' => $validated['email']],
+                ['token' => Hash::make($otp), 'created_at' => now()]
+            );
 
-        $this->sendOtpEmail($validated['email'], $otp, 'Password reset');
+            $this->sendOtpEmail($validated['email'], $otp, 'Password reset');
+        });
 
         return response()->json([
             'message' => 'OTP sent successfully.',
@@ -410,12 +411,14 @@ class AuthController extends Controller
 
         $otp = (string) random_int(100000, 999999);
 
-        \DB::table('email_otp_codes')->updateOrInsert(
-            ['email' => $validated['email'], 'purpose' => 'registration'],
-            ['token' => Hash::make($otp), 'verified_at' => null, 'created_at' => now()]
-        );
+        \DB::transaction(function () use ($validated, $otp): void {
+            \DB::table('email_otp_codes')->updateOrInsert(
+                ['email' => $validated['email'], 'purpose' => 'registration'],
+                ['token' => Hash::make($otp), 'verified_at' => null, 'created_at' => now()]
+            );
 
-        $this->sendOtpEmail($validated['email'], $otp, 'Email verification');
+            $this->sendOtpEmail($validated['email'], $otp, 'Email verification');
+        });
 
         return response()->json([
             'message' => 'Registration OTP sent successfully.',
@@ -452,25 +455,47 @@ class AuthController extends Controller
 
     protected function sendOtpEmail(string $email, string $otp, string $purpose): void
     {
-        Mail::raw("Your {$purpose} OTP is: {$otp}. It is valid for 5 minutes.", function ($message) use ($email, $purpose) {
-            $message->to($email)->subject("{$purpose} OTP");
-        });
-    }
+        try {
+            $sent = Mail::mailer('smtp')->raw(
+                "Your {$purpose} OTP is: {$otp}. It is valid for 5 minutes.",
+                function ($message) use ($email, $purpose): void {
+                    $message->to($email)->subject("{$purpose} OTP");
+                }
+            );
+        } catch (TransportExceptionInterface $exception) {
+            report($exception);
 
-    protected function findUserByReferralCode(string $referralCode): ?User
-    {
-        $userId = preg_replace('/^RTI/i', '', trim($referralCode));
+            $reason = match ((int) $exception->getCode()) {
+                530, 534, 535, 538 => 'SMTP authentication or encryption was rejected.',
+                550, 551, 552, 553, 554 => 'The SMTP server rejected the email.',
+                0 => 'The SMTP connection could not be established or completed.',
+                default => 'The SMTP server returned an error.',
+            };
 
-        if (! $userId || ! ctype_digit($userId)) {
-            return null;
+            throw new HttpResponseException(response()->json([
+                'message' => 'OTP email could not be sent. '.$reason,
+                'code' => 'otp_email_failed',
+            ], 503));
         }
 
-        return User::query()
-            ->whereKey((int) $userId)
-            ->where('is_admin', false)
-            ->where('is_deleted', '1')
-            ->first();
+        if ($sent === null) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'OTP email could not be sent. The mailer did not send the message.',
+                'code' => 'otp_email_failed',
+            ], 503));
+        }
     }
+
+     protected function findUserByReferralCode(string $referralCode): ?User
+    {
+    $referralCode = strtoupper(trim($referralCode));
+
+    return User::query()
+        ->whereRaw('UPPER(referral_code) = ?', [$referralCode])
+        ->where('is_admin', false)
+        ->where('is_deleted', '1')
+        ->first();
+     }
 
     protected function formatUserDetails(User $user): array
     {

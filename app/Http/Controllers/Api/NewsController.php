@@ -13,6 +13,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class NewsController extends Controller
 {
@@ -175,7 +178,7 @@ class NewsController extends Controller
         // Images (type 1 ya type na bheja ho): images[] ki saari files save hoti hain.
         $mediaType = $requestedMediaType;
         $imagePaths = $mediaType === 1 ? $this->saveNewsImages($request) : [];
-        $mediaPath = $mediaType === 1 ? ($imagePaths[0] ?? null) : $this->saveNewsMedia($request);
+        $mediaPath = $mediaType === 1 ? ($imagePaths[0] ?? null) : $this->saveNonImageMedia($request, $mediaType);
         $originalMedia = $mediaPath;
         $voicePath = null;
 
@@ -272,9 +275,9 @@ class NewsController extends Controller
 
         $validated = $request->validate([
             'type' => ['nullable', 'integer', 'in:1,2'], // 1 = news, 2 = feeds (reels)
-            'tittle' => ['nullable', 'string', 'max:255'],
-            'sub_tittle' => ['nullable', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:255'],
+            'tittle' => ['nullable', 'string'],
+            'sub_tittle' => ['nullable', 'string'],
+            'description' => ['nullable', 'string'],
             'report_type' => ['nullable', 'string', 'max:255'],
             'media_type' => ['nullable', 'integer', 'in:1,2,3,4'],
             'media' => ['nullable'],
@@ -305,7 +308,7 @@ class NewsController extends Controller
                     $images = $newImages;
                 }
             } else {
-                $newMedia = $this->saveNewsMedia($request);
+                $newMedia = $this->saveNonImageMedia($request, $newType);
 
                 if ($newMedia !== null) {
                     foreach ($this->newsImagePaths($news) as $old) {
@@ -400,6 +403,92 @@ class NewsController extends Controller
             'success' => true,
             'share_count' => (int) DB::table('news')->where('id', $id)->value('share_count'),
         ]);
+    }
+
+    /**
+     * Image ke alawa media (video / pdf / url).
+     * media_type 2 (video) ke liye apna saver, baaki ke liye pehle wala trait ka saveNewsMedia().
+     */
+    protected function saveNonImageMedia(Request $request, int $mediaType): ?string
+    {
+        if ($mediaType === 2) {
+            return $this->saveNewsVideo($request);
+        }
+
+        return $this->saveNewsMedia($request);
+    }
+
+    /**
+     * Video ko public/storage/news/videos/ me save karta hai aur DB ke liye
+     * relative path return karta hai (e.g. "news/videos/uuid.mp4").
+     * File "media" field se aati hai ("video" field bhi chalega).
+     */
+    protected function saveNewsVideo(Request $request): ?string
+    {
+        // 1) Pehle known field names, phir koi bhi uploaded file ("images" aur "voice" chhodkar)
+        $file = $request->file('media') ?? $request->file('video');
+
+        if (! $file) {
+            foreach ($request->allFiles() as $field => $candidate) {
+                if (in_array($field, ['images', 'voice'], true)) {
+                    continue;
+                }
+                $file = $candidate;
+                break;
+            }
+        }
+
+        if (is_array($file)) {
+            $file = $file[0] ?? null;
+        }
+
+        // 2) File nahi aayi, par frontend ne already-uploaded path/URL string bheji ho
+        if (! $file) {
+            $given = $request->input('media') ?? $request->input('video');
+
+            if (is_string($given) && trim($given) !== '') {
+                $given = trim($given);
+                // Full URL aaya ho to "storage/" ke baad ka relative path rakho
+                if (preg_match('#/storage/(.+)$#', $given, $m)) {
+                    return ltrim($m[1], '/');
+                }
+
+                return ltrim($given, '/');
+            }
+
+            Log::warning('News video save: no file/path in request', [
+                'content_type' => $request->header('Content-Type'),
+                'input_keys' => array_keys($request->except(['password'])),
+                'file_keys' => array_keys($request->allFiles()),
+            ]);
+
+            return null;
+        }
+
+        $request->validate([
+            'media' => ['nullable', 'file', 'mimes:mp4,mov,avi', 'max:10240'],
+            'video' => ['nullable', 'file', 'mimes:mp4,mov,avi', 'max:10240'],
+        ]);
+        
+        if (! $file->isValid()) {
+            Log::warning('News video upload invalid', [
+                'error' => $file->getErrorMessage(),
+                'size' => $file->getSize(),
+            ]);
+
+            return null;
+        }
+
+        $extension = strtolower($file->getClientOriginalExtension() ?: (string) $file->guessExtension());
+        $extension = $extension !== '' ? $extension : 'mp4';
+
+        $directory = public_path('storage/news/videos');
+        File::ensureDirectoryExists($directory);
+
+        $filename = Str::uuid()->toString() . '.' . $extension;
+        $file->move($directory, $filename);
+
+        return 'news/videos/' . $filename;
     }
 
     protected function getMediaUrl($news)

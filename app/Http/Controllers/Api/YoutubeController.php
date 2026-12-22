@@ -17,16 +17,30 @@ class YoutubeController extends Controller
 {
     public function __construct(private readonly YoutubeService $youtube) {}
 
-    public function auth(): JsonResponse { return response()->json(['authorization_url' => $this->youtube->authorizationUrl()]); }
+    public function auth(Request $request): JsonResponse
+    {
+        try {
+            return response()->json(['authorization_url' => $this->youtube->authorizationUrl((string) $request->user()->id)]);
+        } catch (RuntimeException $e) {
+            return $this->googleError($e);
+        }
+    }
+
+    public function connectionStatus(Request $request): JsonResponse
+    {
+        return response()->json(['connected' => $this->youtube->isConnected((string) $request->user()->id)])
+            ->header('Cache-Control', 'no-store');
+    }
 
     public function callback(Request $request): JsonResponse
     {
         if ($request->filled('error')) return response()->json(['message' => 'Google authorization was denied.', 'error' => $request->string('error')->toString()], 403);
         $request->validate(['code' => ['required', 'string'], 'state' => ['required', 'string']]);
-        if (! $this->youtube->validateState($request->string('state')->toString())) {
+        $userId = $this->youtube->consumeState($request->string('state')->toString());
+        if ($userId === null) {
             return response()->json(['message' => 'Invalid or expired OAuth state.'], 422);
         }
-        try { $this->youtube->handleCallback($request->string('code')->toString()); return response()->json(['message' => 'YouTube authorization completed successfully.']); }
+        try { $this->youtube->handleCallback($request->string('code')->toString(), $userId); return response()->json(['message' => 'YouTube authorization completed successfully.']); }
         catch (RuntimeException|GoogleServiceException $e) { return $this->googleError($e); }
     }
 

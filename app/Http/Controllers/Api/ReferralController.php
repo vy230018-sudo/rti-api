@@ -99,6 +99,13 @@ public function index(Request $request): JsonResponse
 {
     $user = $request->user();
 
+    // Repair commissions for subscriptions that were paid before commission
+    // processing completed (or when the payment verification was retried).
+    // The service is idempotent, so this is safe on every referral refresh.
+    $referredUsers = $this->referredUsers($user);
+    $this->commissionService->reconcileForUsers($referredUsers->pluck('id'));
+    $referredUsers = $this->referredUsers($user);
+
     // Purana (direct-only) format - baaki screens/clients ke liye same rakha hai.
     $referrals = Referral::query()
         ->with(['user', 'referrer'])
@@ -121,9 +128,6 @@ public function index(Request $request): JsonResponse
         ->where('is_deleted', 1)
         ->whereIn('status', ['pending', 'approved', 'paid'])
         ->sum('commission_amount');
-
-    // App ke "members" list ke liye: L1..L5 poori downline, flat fields ke saath.
-    $referredUsers = $this->referredUsers($user);
 
     return response()->json([
         'referral_code'     => $user->referralCode(),
@@ -272,10 +276,17 @@ public function adminUserWise(string $userId): JsonResponse
 
 protected function formatReferral(Referral $referral): array
 {
+    $commissionAmount = ReferralCommission::query()
+        ->where('referral_id', $referral->id)
+        ->whereIn('status', ['pending', 'approved', 'paid'])
+        ->sum('commission_amount');
+
     return [
         'id' => $referral->id,
         'refral_code' => $referral->refral_code,
-        'amount' => $referral->amount,
+        // Legacy referral rows contain amount=0; expose the actual generated
+        // commission amount instead.
+        'amount' => round((float) $commissionAmount, 2),
         'level' => $referral->level,
         'status' => $referral->status,
 

@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\UserPlanSubscription;
 use App\Models\UserQuizSubscription;
 use App\Models\UserSubscription;
+use App\Services\ReferralCommissionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,10 @@ use Throwable;
 
 class SubscriptionPurchaseController extends Controller
 {
+    public function __construct(protected ReferralCommissionService $referralCommissionService)
+    {
+    }
+
     /**
      * Current user - all purchased Ads, Ecom and Quiz subscriptions.
      */
@@ -108,7 +113,7 @@ class SubscriptionPurchaseController extends Controller
         }
 
         try { $this->razorpay()->utility->verifyPaymentSignature($data); } catch (Throwable) {
-            SubscriptionPayment::query()->where('razorpay_order_id', $data['razorpay_order_id'])->where('user_id', (string) $request->user()->id)->update([
+            SubscriptionPayment::query()->where('razorpay_order_id', $data['razorpay_order_id'])->where('user_id', (string) $request->user()->id)->where('status', '!=', 'paid')->update([
                 'status' => 'failed', 'failure_code' => 'signature_verification_failed', 'failure_description' => 'Razorpay signature could not be verified.',
             ]);
             return response()->json(['message' => 'Payment verification failed.'], 422);
@@ -129,6 +134,22 @@ class SubscriptionPurchaseController extends Controller
             $payment->forceFill(['user_plan_subscription_id' => $active->id, 'razorpay_payment_id' => $data['razorpay_payment_id'], 'razorpay_signature' => $data['razorpay_signature'], 'status' => 'paid'])->save();
             return $active;
         });
+
+        // Retry commission processing on repeated verification of the same paid order.
+        try {
+            $paid = SubscriptionPayment::query()->find($active->payment_id);
+
+            if ($paid) {
+                $this->referralCommissionService->createForPaidSubscription($paid);
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+            \Log::error('Referral commission failed after subscription payment verification.', [
+                'payment_id' => $active->payment_id,
+                'message' => $exception->getMessage(),
+                'exception' => $exception::class,
+            ]);
+        }
 
         return response()->json(['message' => 'Payment verified and subscription activated.', 'subscription' => $active], 201);
     }

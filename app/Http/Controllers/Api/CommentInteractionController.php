@@ -27,6 +27,37 @@ class CommentInteractionController extends Controller
 
     public function updateComment(Request $request, int $commentId): JsonResponse
     {
+        // Some clients use the existing PUT/PATCH comment endpoint for delete
+        // and send no text fields. Do not run create/update validation for
+        // that request; treat it as a soft delete instead.
+        if (in_array(strtoupper($request->method()), ['POST', 'PUT', 'PATCH'], true)
+            && ! $request->filled('comment')
+            && ! $request->filled('sub_comment')) {
+            $comment = Comment::query()
+                ->where('id', $commentId)
+                ->where('user_id', (string) $request->user()->id)
+                ->where('is_deleted', 1)
+                ->first();
+
+            if (! $comment) {
+                return response()->json(['message' => 'Comment not found or already deleted.'], 404);
+            }
+
+            DB::transaction(function () use ($comment): void {
+                $comment->update(['is_deleted' => 0]);
+
+                DB::table('news')
+                    ->where('id', $comment->news_id)
+                    ->where('comments_count', '>', 0)
+                    ->decrement('comments_count');
+            });
+
+            return response()->json([
+                'message' => 'Comment removed successfully.',
+                'comments_count' => (int) DB::table('news')->where('id', $comment->news_id)->value('comments_count'),
+            ]);
+        }
+
         $validated = $request->validate([
             'comment' => ['nullable', 'string', 'max:1000', 'required_without:sub_comment'],
             'sub_comment' => ['nullable', 'string', 'max:1000', 'required_without:comment'],
