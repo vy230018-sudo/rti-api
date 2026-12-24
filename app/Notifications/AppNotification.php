@@ -5,8 +5,6 @@ namespace App\Notifications;
 use App\Models\User;
 use App\Models\UserBlock;
 use App\Notifications\Channels\FcmChannel;
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Str;
 
@@ -16,10 +14,8 @@ use Illuminate\Support\Str;
  *  2) FCM push ke roop me phone / browser par jaati hai
  * Child class sirf payload() define karti hai.
  */
-abstract class AppNotification extends Notification implements ShouldQueue
+abstract class AppNotification extends Notification
 {
-    use Queueable;
-
     /** @return array{type:string,title:string,body:string,data?:array} */
     abstract protected function payload(): array;
 

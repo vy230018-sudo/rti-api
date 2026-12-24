@@ -6,10 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Concerns\ValidatesVideoDuration;
 use App\Models\ads_details;
 use App\Models\UserBlock;
+use App\Models\UserPlanSubscription;
 use App\Models\UserSubscription;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ads_detailsController extends Controller
 {
@@ -257,7 +260,7 @@ class ads_detailsController extends Controller
 
         $adsDetails->fill($validated);
         $adsDetails->image = $mediaPath;
-        $adsDetails->save();
+        $this->saveUpdateUsingOneCredit($adsDetails, (int) $request->user()->id);
 
         return response()->json([
             'message' => 'Ads details updated successfully.',
@@ -304,6 +307,35 @@ class ads_detailsController extends Controller
             'status' => ['nullable', Rule::in([0, 1, '0', '1'])],
             'is_deleted' => ['nullable', Rule::in([0, 1, '0', '1'])],
         ]);
+    }
+
+    /** Consume one credit only when a customer updates an existing ad. */
+    protected function saveUpdateUsingOneCredit(ads_details $adsDetails, int $userId): void
+    {
+        DB::transaction(function () use ($adsDetails, $userId): void {
+            $subscription = UserPlanSubscription::query()
+                ->where('user_id', (string) $userId)
+                ->where('plan_id', (string) $adsDetails->ads_sub_id)
+                ->where('subscription_type', 'ads')
+                ->where('status', 1)
+                ->where('payment_status', 1)
+                ->whereDate('start_date', '<=', now()->toDateString())
+                ->where(function ($query): void {
+                    $query->whereNull('end_date')->orWhereDate('end_date', '>=', now()->toDateString());
+                })
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $subscription || $subscription->credits < 1) {
+                throw ValidationException::withMessages([
+                    'credits' => ['No active Ads subscription credit is available for this update.'],
+                ]);
+            }
+
+            $subscription->decrement('credits');
+            $adsDetails->save();
+        });
     }
 
     /**

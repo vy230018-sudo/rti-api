@@ -6,9 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\EcomDetail;
 use App\Models\EcomSubscription;
 use App\Models\UserBlock;
+use App\Models\UserPlanSubscription;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Rule;
 
 class EcomDetailController extends Controller
@@ -220,7 +223,7 @@ class EcomDetailController extends Controller
 
         $detail->fill($validated);
         $detail->image = json_encode($images);
-        $detail->save();
+        $this->saveUpdateUsingOneCredit($detail, (int) $request->user()->id);
 
         return response()->json([
             'message' => 'Ecom detail updated successfully.',
@@ -265,6 +268,35 @@ class EcomDetailController extends Controller
             'in_stock' => ['nullable', 'boolean'],
             'is_deleted' => ['nullable', Rule::in([0, 1, '0', '1'])],
         ]);
+    }
+
+    /** Consume one credit only when a customer updates an existing Ecom listing. */
+    protected function saveUpdateUsingOneCredit(EcomDetail $detail, int $userId): void
+    {
+        DB::transaction(function () use ($detail, $userId): void {
+            $subscription = UserPlanSubscription::query()
+                ->where('user_id', (string) $userId)
+                ->where('plan_id', (string) $detail->ecom_sub_id)
+                ->where('subscription_type', 'ecom')
+                ->where('status', 1)
+                ->where('payment_status', 1)
+                ->whereDate('start_date', '<=', now()->toDateString())
+                ->where(function ($query): void {
+                    $query->whereNull('end_date')->orWhereDate('end_date', '>=', now()->toDateString());
+                })
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $subscription || $subscription->credits < 1) {
+                throw ValidationException::withMessages([
+                    'credits' => ['No active Ecom subscription credit is available for this update.'],
+                ]);
+            }
+
+            $subscription->decrement('credits');
+            $detail->save();
+        });
     }
 
 protected function storeImages(Request $request, ?string $currentImages = null): array
